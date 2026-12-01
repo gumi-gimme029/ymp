@@ -5945,13 +5945,17 @@ window.addEventListener('appinstalled', (event) => {
     </script>
     <script src="https://www.youtube.com/iframe_api"></script>
     <script>
-        // Access counter (counterapi.dev, fallback: abacus). Counts once per browser session, only on the public site.
+        // Access counter (counterapi.dev, fallback: abacus). Counts once per browser session, only on the public sites.
+        // 全サイト合計(KEY='ymp') と ドメインごとのカウントを同時に記録し、表示は全サイト合計。ドメイン別の数はマウスオーバーで確認できる。
         (function () {
+            const wrap = document.getElementById('access-counter');
             const box = document.querySelector('#access-counter .ac-r');
             if (!box) return;
-            const NS = 'gumi-gimme029', KEY = 'ymp';
+            const NS = 'gumi-gimme029', TOTAL_KEY = 'ymp';
             const PUBLIC_HOSTS = ['gumi-gimme029.github.io', 'disxord888-hash.github.io', 'ymp-029.github.io'];
-            const isPublic = PUBLIC_HOSTS.includes(location.hostname) || /^ymp-v0-[^.]+\.onrender\.com$/.test(location.hostname);
+            const host = location.hostname;
+            const isPublic = PUBLIC_HOSTS.includes(host) || /^ymp-v0-[^.]+\.onrender\.com$/.test(host);
+            const DOMAIN_KEY = isPublic ? 'ymp-' + host.replace(/[^a-z0-9]/gi, '-') : null;
             let counted = false;
             try { counted = sessionStorage.getItem('ymp_counted') === '1'; } catch (e) { }
             const doHit = isPublic && !counted;
@@ -5960,23 +5964,25 @@ window.addEventListener('appinstalled', (event) => {
                 const t = setTimeout(() => c.abort(), 5000);
                 return fetch(url, { signal: c.signal }).then(r => { clearTimeout(t); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
             };
-            const sources = [
-                () => withTimeout(`https://api.counterapi.dev/v1/${NS}/${KEY}${doHit ? '/up' : ''}`).then(d => d.count),
-                () => withTimeout(`https://abacus.jasoncameron.dev/${doHit ? 'hit' : 'get'}/${NS}/${KEY}`).then(d => d.value),
-            ];
-            (async () => {
+            const getCount = async (key, hit) => {
+                const sources = [
+                    () => withTimeout(`https://api.counterapi.dev/v1/${NS}/${key}${hit ? '/up' : ''}`).then(d => d.count),
+                    () => withTimeout(`https://abacus.jasoncameron.dev/${hit ? 'hit' : 'get'}/${NS}/${key}`).then(d => d.value),
+                ];
                 for (const src of sources) {
-                    try {
-                        const n = await src();
-                        if (typeof n === 'number') {
-                            box.textContent = n.toLocaleString();
-                            if (doHit) { try { sessionStorage.setItem('ymp_counted', '1'); } catch (e) { } }
-                            return;
-                        }
-                    } catch (e) { /* try next */ }
+                    try { const n = await src(); if (typeof n === 'number') return n; } catch (e) { /* try next */ }
                 }
-                const w = document.getElementById('access-counter');
-                if (w) w.style.display = 'none';
+                return null;
+            };
+            (async () => {
+                const [total, domain] = await Promise.all([
+                    getCount(TOTAL_KEY, doHit),
+                    DOMAIN_KEY ? getCount(DOMAIN_KEY, doHit) : Promise.resolve(null),
+                ]);
+                if (typeof total !== 'number') { if (wrap) wrap.style.display = 'none'; return; }
+                box.textContent = total.toLocaleString();
+                if (wrap) wrap.title = 'アクセス数（全サイト合計）' + (typeof domain === 'number' ? `\nこのドメイン (${host}): ${domain.toLocaleString()}` : '');
+                if (doHit) { try { sessionStorage.setItem('ymp_counted', '1'); } catch (e) { } }
             })();
         })();
     </script>
